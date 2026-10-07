@@ -1,0 +1,6 @@
+{
+  "name": "BiteGo Backend",
+  "description": "Central Production Backend for the BiteGo Food Delivery Ecosystem connecting Customer, Restaurant, Delivery, and Admin applications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

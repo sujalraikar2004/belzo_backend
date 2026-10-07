@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bitego_backend
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongo:27017/bitego
+      - MONGODB_DB_NAME=bitego
+      - REDIS_URL=redis://redis:6379
+      - JWT_ACCESS_SECRET=bitego_production_secret_access_key
+      - JWT_REFRESH_SECRET=bitego_production_secret_refresh_key
+      - RAZORPAY_KEY_ID=rzp_test_BiteGo2026
+      - RAZORPAY_KEY_SECRET=rzp_secret_BiteGo2026
+      - RAZORPAY_WEBHOOK_SECRET=rzp_whsec_BiteGo2026
+    depends_on:
+      - mongo
+      - redis
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7.0
+    container_name: bitego_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: bitego_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+  redis_data:
