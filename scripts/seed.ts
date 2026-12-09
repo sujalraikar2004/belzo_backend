@@ -155,6 +155,7 @@ export async function seedDatabase(): Promise<void> {
         registrationNumber: 'KA-01-EQ-9874',
       },
       verificationStatus: VerificationStatus.VERIFIED,
+      onboardingCompleted: true,
       onlineStatus: DeliveryPartnerStatus.ONLINE,
       currentLocation: {
         type: 'Point',
@@ -320,6 +321,7 @@ export async function seedDatabase(): Promise<void> {
       rating: r.rating,
       reviewCount: r.reviewCount,
       commissionPercent: 15,
+      onboardingCompleted: true,
       createdAt: now,
       updatedAt: now,
     });

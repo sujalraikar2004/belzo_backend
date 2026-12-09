@@ -3,12 +3,50 @@
  */
 import { config } from '../config/env.js';
 import { OrderRecord } from '../repositories/dataStore.js';
+import nodemailer from 'nodemailer';
+
+const emailTransporter = nodemailer.createTransport({
+  host: config.smtp.host,
+  port: config.smtp.port,
+  secure: config.smtp.port === 465,
+  auth: {
+    user: config.smtp.user,
+    pass: config.smtp.pass,
+  },
+});
 
 export class EmailService {
   async sendEmail(to: string, subject: string, htmlContent: string): Promise<boolean> {
-    console.log(`[Email] To: ${to} | Subject: "${subject}" | From: ${config.smtp.from}`);
-    // In production with real credentials, nodemailer sends via SMTP
-    return true;
+    try {
+      const result = await emailTransporter.sendMail({
+        from: config.smtp.from,
+        to,
+        subject,
+        html: htmlContent,
+      });
+
+      console.log(`[Email] Sent ${result.messageId} to ${to}`);
+      return true;
+    } catch (error) {
+      console.error(`[Email] Failed to send "${subject}" to ${to}:`, error);
+      return false;
+    }
+  }
+
+  async sendLoginOtp(to: string, otp: string): Promise<boolean> {
+    return this.sendEmail(
+      to,
+      'Your BiteGo verification code',
+      `<p>Your BiteGo verification code is <strong>${otp}</strong>. It expires in 10 minutes.</p>`,
+    );
+  }
+
+  async sendWhatsAppFallbackOtp(to: string, otp: string): Promise<boolean> {
+    return this.sendEmail(
+      to,
+      'Your BiteGo WhatsApp verification code (development fallback)',
+      `<p>WhatsApp delivery was unavailable in the development environment.</p><p>Your WhatsApp verification code is <strong>${otp}</strong>. Enter it in the WhatsApp OTP field. It expires in 10 minutes.</p>`,
+    );
   }
 
   async sendWelcomeEmail(to: string, name: string): Promise<boolean> {

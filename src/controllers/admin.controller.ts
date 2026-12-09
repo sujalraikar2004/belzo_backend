@@ -50,6 +50,26 @@ export class AdminController {
         return;
       }
 
+      if (
+        !restaurant.onboardingCompleted ||
+        !restaurant.documents?.businessLicenseUrl ||
+        !restaurant.documents.foodLicenseUrl ||
+        !restaurant.documents.ownerIdentityUrl ||
+        !restaurant.documents.bankProofUrl
+      ) {
+        res.status(400).json({ success: false, message: 'Restaurant onboarding documents are incomplete' });
+        return;
+      }
+
+      if (restaurant.status !== RestaurantStatus.PENDING_APPROVAL) {
+        res.status(409).json({ success: false, message: 'Only pending KYC applications can be approved' });
+        return;
+      }
+      const owner = db.users.get(restaurant.ownerId);
+      if (!owner?.isEmailVerified || !owner.isPhoneVerified) {
+        res.status(400).json({ success: false, message: 'Owner email and phone must be verified' });
+        return;
+      }
       const before = { ...restaurant };
       restaurant.status = RestaurantStatus.ACTIVE;
       restaurant.verificationStatus = VerificationStatus.VERIFIED;
@@ -71,6 +91,74 @@ export class AdminController {
       res.status(200).json({ success: true, message: 'Restaurant approved and activated', data: restaurant });
     } catch (error) {
       next(error);
+    }
+  }
+
+  async approveDeliveryPartner(req: Request, res: Response, next: NextFunction): Promise<void> {
+      try {
+        const partner = db.deliveryPartners.get(req.params.id);
+        if (!partner) {
+          res.status(404).json({ success: false, message: 'Delivery partner not found' });
+          return;
+        }
+        if (
+          !partner.onboardingCompleted ||
+          !partner.documents?.identityProofUrl ||
+          !partner.documents.drivingLicenseUrl ||
+          !partner.documents.vehicleRegistrationUrl ||
+          !partner.documents.bankProofUrl
+        ) {
+          res.status(400).json({ success: false, message: 'Delivery onboarding documents are incomplete' });
+          return;
+        }
+
+        const before = { ...partner };
+        partner.verificationStatus = VerificationStatus.VERIFIED;
+        partner.updatedAt = new Date().toISOString();
+        db.deliveryPartners.set(partner.id, partner);
+        await auditService.log({
+          actorId: req.user!.id,
+          actorRole: req.user!.role,
+          action: 'DELIVERY_PARTNER_APPROVED',
+          entity: 'DeliveryPartner',
+          entityId: partner.id,
+          before,
+          after: partner,
+          reason: req.body.reason || 'Verified onboarding documents and approved',
+          requestId: req.requestId,
+        });
+        res.status(200).json({ success: true, message: 'Delivery partner approved', data: partner });
+      } catch (error) {
+        next(error);
+      }
+    }
+
+  async rejectDeliveryPartner(req: Request, res: Response, next: NextFunction): Promise<void> {
+      try {
+        const partner = db.deliveryPartners.get(req.params.id);
+        if (!partner) {
+          res.status(404).json({ success: false, message: 'Delivery partner not found' });
+          return;
+        }
+        const before = { ...partner };
+        partner.verificationStatus = VerificationStatus.REJECTED;
+        partner.onlineStatus = DeliveryPartnerStatus.SUSPENDED;
+        partner.updatedAt = new Date().toISOString();
+        db.deliveryPartners.set(partner.id, partner);
+        await auditService.log({
+          actorId: req.user!.id,
+          actorRole: req.user!.role,
+          action: 'DELIVERY_PARTNER_REJECTED',
+          entity: 'DeliveryPartner',
+          entityId: partner.id,
+          before,
+          after: partner,
+          reason: req.body.reason || 'Documents could not be verified',
+          requestId: req.requestId,
+        });
+        res.status(200).json({ success: true, message: 'Delivery partner application rejected', data: partner });
+      } catch (error) {
+        next(error);
     }
   }
 
@@ -299,11 +387,15 @@ export class AdminController {
   async markSettlementPaid(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { transactionRef } = req.body;
+      if (typeof transactionRef !== 'string' || transactionRef.trim().length < 6) {
+        res.status(400).json({ success: false, message: 'Enter the actual bank transfer reference (at least 6 characters)' });
+        return;
+      }
       const settlement = await settlementService.markSettlementPaid(
         req.params.id,
-        transactionRef || `TR-${Date.now()}`
+        transactionRef.trim()
       );
-      res.status(200).json({ success: true, message: 'Settlement disbursed', data: settlement });
+      res.status(200).json({ success: true, message: 'External bank transfer recorded; this action does not transfer funds', data: settlement });
     } catch (error) {
       next(error);
     }

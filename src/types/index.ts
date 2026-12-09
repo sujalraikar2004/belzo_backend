@@ -59,6 +59,7 @@ export type Permission =
   | 'roles.manage'
   | 'settings.view'
   | 'settings.manage'
+  | 'delivery-regions.manage'
   | 'audit.view';
 
 export enum OrderStatus {

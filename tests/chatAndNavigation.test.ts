@@ -98,7 +98,8 @@ export async function runChatAndNavigationTests(): Promise<{ passed: number; fai
     });
 
     assert(restReg.user.role === UserRole.RESTAURANT_OWNER, 'Atomically registers Restaurant Owner with RESTAURANT_OWNER role');
-    assert(restReg.restaurant.status === 'PENDING_APPROVAL', 'New restaurant is placed in PENDING_APPROVAL status for admin review');
+    assert(restReg.restaurant === undefined, 'Registration does not fabricate a restaurant or KYC documents');
+    assert(!restReg.user.isEmailVerified && !restReg.user.isPhoneVerified, 'Registration helpers cannot mark contacts verified without OTP');
   } catch (err: any) {
     assert(false, `Restaurant registration failed: ${err.message}`);
   }
@@ -117,8 +118,7 @@ export async function runChatAndNavigationTests(): Promise<{ passed: number; fai
     });
 
     assert(driverReg.user.role === UserRole.DELIVERY_PARTNER, 'Atomically registers Delivery Partner with DELIVERY_PARTNER role');
-    assert(driverReg.deliveryPartner.onlineStatus === 'OFFLINE', 'New driver begins in OFFLINE status');
-    assert(driverReg.deliveryPartner.verificationStatus === 'PENDING', 'New driver requires admin verification before taking orders');
+    assert(driverReg.deliveryPartner === undefined, 'Registration does not fabricate delivery KYC documents');
   } catch (err: any) {
     assert(false, `Delivery registration failed: ${err.message}`);
   }

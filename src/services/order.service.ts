@@ -16,6 +16,8 @@ import {
 } from '../types/index.js';
 import { pricingService } from './pricing.service.js';
 import { routingService } from './routing.service.js';
+import { withKeyLock } from '../utils/keyedLock.js';
+import { deliveryRegionService } from './deliveryRegion.service.js';
 
 export interface CreateOrderInput {
   customerId: string;
@@ -62,10 +64,14 @@ export class OrderService {
    * Create an Order atomically with price verification and idempotency check
    */
   async createOrder(input: CreateOrderInput): Promise<OrderRecord> {
+    return withKeyLock(`order-create:${input.customerId}`, () => this.createOrderLocked(input));
+  }
+
+  private async createOrderLocked(input: CreateOrderInput): Promise<OrderRecord> {
     // 1. Idempotency Check
     if (input.idempotencyKey) {
       const existing = Array.from(db.orders.values()).find(
-        (o) => o.idempotencyKey === input.idempotencyKey
+        (o) => o.idempotencyKey === input.idempotencyKey && o.customerId === input.customerId
       );
       if (existing) {
         return existing;
@@ -80,6 +86,10 @@ export class OrderService {
     const restaurant = db.restaurants.get(input.restaurantId);
     if (!restaurant) {
       throw new Error('Restaurant not found');
+    }
+
+    if (!deliveryRegionService.isDeliverable(input.deliveryAddress.location.coordinates)) {
+      throw Object.assign(new Error('This delivery address is outside the current delivery region'), { status: 400, code: 'OUTSIDE_DELIVERY_REGION' });
     }
 
     // 2. Routing and distance calculation

@@ -27,7 +27,7 @@ export interface UserRecord {
   name: string;
   email: string;
   phone: string;
-  passwordHash: string;
+  passwordHash?: string;
   role: UserRole;
   adminRole?: AdminRole;
   avatar?: string;
@@ -77,6 +77,13 @@ export interface RestaurantRecord {
   rating: number;
   reviewCount: number;
   commissionPercent: number;
+  documents?: {
+    businessLicenseUrl?: string;
+    foodLicenseUrl?: string;
+    ownerIdentityUrl?: string;
+    bankProofUrl?: string;
+  };
+  onboardingCompleted: boolean;
   bankDetails?: {
     accountNumber: string;
     ifscCode: string;
@@ -115,6 +122,7 @@ export interface MenuItemRecord {
 }
 
 export interface CategoryRecord {
+  restaurantId?: string;
   _id: string;
   id: string;
   name: string;
@@ -245,6 +253,14 @@ export interface DeliveryPartnerRecord {
     registrationNumber: string;
   };
   verificationStatus: VerificationStatus;
+  documents?: {
+    identityProofUrl?: string;
+    drivingLicenseUrl?: string;
+    vehicleRegistrationUrl?: string;
+    bankProofUrl?: string;
+    selfieUrl?: string;
+  };
+  onboardingCompleted: boolean;
   onlineStatus: DeliveryPartnerStatus;
   currentLocation: {
     type: 'Point';
@@ -320,6 +336,7 @@ export interface CouponRecord {
 }
 
 export interface ReviewRecord {
+  response?: { merchantName: string; text: string; respondedAt: string };
   _id: string;
   id: string;
   customerId: string;
@@ -454,6 +471,13 @@ export class DataStore {
   auditLogs: Map<string, AuditLogRecord> = new Map();
   idempotencyRecords: Map<string, IdempotencyRecord> = new Map();
   chatMessages: Map<string, ChatMessageRecord> = new Map();
+  deliveryRegions: Map<string, {
+    id: 'active';
+    type: 'Feature';
+    geometry: { type: 'Polygon'; coordinates: [number, number][][] };
+    updatedAt: string;
+    updatedBy: string;
+  }> = new Map();
 
   generateId(): string {
     return uuidv4();

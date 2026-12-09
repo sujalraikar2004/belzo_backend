@@ -81,7 +81,12 @@ npm start
 - **Restaurant:** `GET /api/v1/restaurant/orders`, `POST /api/v1/restaurant/orders/:id/accept`, `POST /api/v1/restaurant/orders/:id/ready`
 - **Delivery:** `GET /api/v1/delivery/offers`, `POST /api/v1/delivery/offers/:id/accept`, `POST /api/v1/delivery/orders/:id/complete`
 - **Admin:** `GET /api/v1/admin/dashboard`, `GET /api/v1/admin/live-operations`, `POST /api/v1/admin/restaurants/:id/approve`
+- **Delivery region:** Admins with `delivery-regions.manage` can read and replace the active GeoJSON polygon with `GET /api/v1/admin/delivery-region` and `PUT /api/v1/admin/delivery-region`. Customers can check a `[longitude, latitude]` pair with `POST /api/v1/customers/delivery-region/check`.
 - **Payments:** `POST /api/v1/payments/create-order`, `POST /api/v1/payments/verify`, `POST /api/v1/payments/webhook`
+
+### Delivery region policy
+
+The admin web app's **Delivery Region** screen lets an authorized administrator click a polygon fence on the OpenStreetMap map. The backend validates the GeoJSON ring and applies an inclusive point-in-polygon check during both pricing quotes and order creation, so a client cannot bypass the fence by skipping the UI. Boundary points are accepted. Until an administrator saves a fence, delivery is unavailable (fail-closed).
 
 ---
 

@@ -21,11 +21,11 @@ export async function connectDatabase(): Promise<void> {
     });
     isConnected = true;
     isInMemoryFallback = false;
-    console.log(`[Database] Successfully connected to MongoDB at ${config.mongodb.uri}`);
+    // Never log a connection URI because it can contain database credentials.
+    console.log(`[Database] Successfully connected to MongoDB database "${config.mongodb.dbName}"`);
   } catch (error: any) {
-    console.warn(`[Database] MongoDB connection failed (${error.message}). Operating in resilient storage mode with data repository.`);
-    isConnected = true;
-    isInMemoryFallback = true;
+    isConnected = false;
+    throw new Error('MongoDB connection failed. Check database connectivity before starting the server.');
   }
 
   mongoose.connection.on('error', (err) => {

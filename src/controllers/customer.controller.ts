@@ -2,18 +2,23 @@
  * Customer Controller - Browsing, Menu, Cart, Orders, Reviews
  */
 import { Request, Response, NextFunction } from 'express';
-import { db, ReviewRecord } from '../repositories/dataStore.js';
+import { db, ReviewRecord, RestaurantRecord } from '../repositories/dataStore.js';
 import { orderService } from '../services/order.service.js';
 import { pricingService } from '../services/pricing.service.js';
 import { routingService } from '../services/routing.service.js';
 import { OrderStatus, RestaurantStatus, UserRole } from '../types/index.js';
+import { deliveryRegionService } from '../services/deliveryRegion.service.js';
 
 export class CustomerController {
+  private publicRestaurant(restaurant: RestaurantRecord) {
+    const { id, name, description, logo, coverImage, cuisine, address, location, operatingHours, isAvailable, rating, reviewCount, verificationStatus } = restaurant;
+    return { id, name, description, logo, coverImage, cuisine, address, location, operatingHours, isAvailable, rating, reviewCount, verificationStatus };
+  }
   async getRestaurants(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { search, cuisine, city, isVegetarian } = req.query;
       let restaurants = Array.from(db.restaurants.values()).filter(
-        (r) => r.status === RestaurantStatus.ACTIVE
+        (r) => r.status === RestaurantStatus.ACTIVE && r.verificationStatus === 'VERIFIED'
       );
 
       if (city) {
@@ -41,7 +46,7 @@ export class CustomerController {
 
       res.status(200).json({
         success: true,
-        data: restaurants,
+        data: restaurants.map(r => this.publicRestaurant(r)),
       });
     } catch (error) {
       next(error);
@@ -51,11 +56,11 @@ export class CustomerController {
   async getRestaurantById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const restaurant = db.restaurants.get(req.params.id);
-      if (!restaurant) {
+      if (!restaurant || restaurant.status !== RestaurantStatus.ACTIVE || restaurant.verificationStatus !== 'VERIFIED') {
         res.status(404).json({ success: false, message: 'Restaurant not found' });
         return;
       }
-      res.status(200).json({ success: true, data: restaurant });
+      res.status(200).json({ success: true, data: this.publicRestaurant(restaurant) });
     } catch (error) {
       next(error);
     }
@@ -64,8 +69,12 @@ export class CustomerController {
   async getRestaurantMenu(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const restaurantId = req.params.id;
+      const restaurant = db.restaurants.get(restaurantId);
+      if (!restaurant || restaurant.status !== RestaurantStatus.ACTIVE || restaurant.verificationStatus !== 'VERIFIED') {
+        res.status(404).json({ success: false, message: 'Restaurant not found' }); return;
+      }
       const items = Array.from(db.menuItems.values()).filter(
-        (m) => m.restaurantId === restaurantId && m.isActive
+        (m) => m.restaurantId === restaurantId && m.isActive && m.isAvailable
       );
 
       // Group by category
@@ -76,6 +85,7 @@ export class CustomerController {
           id: item.categoryId,
           name: 'General',
         };
+        if ('status' in category && category.status === 'INACTIVE') continue;
         if (!categoriesMap.has(item.categoryId)) {
           categoriesMap.set(item.categoryId, {
             category,
@@ -100,6 +110,9 @@ export class CustomerController {
   async calculatePricing(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { restaurantId, items, deliveryCoordinates, couponCode } = req.body;
+      if (Array.isArray(deliveryCoordinates) && !deliveryRegionService.isDeliverable(deliveryCoordinates as [number, number])) {
+        throw Object.assign(new Error('This delivery address is outside the current delivery region'), { status: 400, code: 'OUTSIDE_DELIVERY_REGION' });
+      }
       const restaurant = db.restaurants.get(restaurantId);
       if (!restaurant) {
         res.status(404).json({ success: false, message: 'Restaurant not found' });
@@ -142,7 +155,7 @@ export class CustomerController {
       res.status(201).json({
         success: true,
         message: 'Order placed successfully',
-        data: order,
+        data: (({ deliveryOtp, deliveryAttempts, ...safeOrder }) => safeOrder)(order),
       });
     } catch (error) {
       next(error);
@@ -157,7 +170,7 @@ export class CustomerController {
 
       res.status(200).json({
         success: true,
-        data: result.orders,
+        data: result.orders.map(({ deliveryOtp, deliveryAttempts, ...safeOrder }) => safeOrder),
         meta: {
           page: result.page,
           limit: result.limit,
@@ -185,18 +198,34 @@ export class CustomerController {
 
       // If delivery partner is assigned, attach live coordinates
       let partnerLocation = null;
+      let trackingRoute = null;
       if (order.deliveryPartnerId) {
         const partner = db.deliveryPartners.get(order.deliveryPartnerId);
         if (partner) {
-          partnerLocation = partner.currentLocation;
+          const origin = partner.currentLocation?.coordinates;
+          const destination = order.deliveryAddress?.location?.coordinates;
+          const hasValidOrigin = origin?.length === 2 && Number.isFinite(origin[0]) && Number.isFinite(origin[1]) && Math.abs(origin[0]) <= 180 && Math.abs(origin[1]) <= 90 && (origin[0] !== 0 || origin[1] !== 0);
+          if (hasValidOrigin) partnerLocation = partner.currentLocation;
+          if (order.status === OrderStatus.OUT_FOR_DELIVERY && hasValidOrigin && destination?.length === 2) {
+            trackingRoute = await routingService.calculateDetailedRoute(origin as [number, number], destination as [number, number]);
+          }
         }
       }
 
+      const { deliveryOtp, deliveryAttempts, ...safeOrder } = order;
+      const customerCanViewDeliveryOtp = [
+        OrderStatus.PARTNER_ACCEPTED,
+        OrderStatus.PARTNER_REACHED_RESTAURANT,
+        OrderStatus.ORDER_PICKED_UP,
+        OrderStatus.OUT_FOR_DELIVERY,
+      ].includes(order.status);
       res.status(200).json({
         success: true,
         data: {
-          ...order,
+          ...safeOrder,
           partnerLocation,
+          trackingRoute,
+          ...(order.customerId === req.user!.id && customerCanViewDeliveryOtp ? { deliveryOtp } : {}),
         },
       });
     } catch (error) {

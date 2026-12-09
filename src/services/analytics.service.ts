@@ -93,7 +93,8 @@ export class AnalyticsService {
           OrderStatus.OUT_FOR_DELIVERY,
         ].includes(o.status)
       )
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map(({ deliveryOtp, deliveryAttempts, ...order }) => order);
 
     const activePartners = Array.from(db.deliveryPartners.values()).map((p) => ({
       id: p.id,

@@ -45,6 +45,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
     'settings.view',
     'settings.manage',
     'audit.view',
+    'delivery-regions.manage',
   ],
   [AdminRole.OPERATIONS_ADMIN]: [
     'dashboard.view',
@@ -65,6 +66,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
     'support.manage',
     'notifications.view',
     'notifications.create',
+    'delivery-regions.manage',
     'audit.view',
   ],
   [AdminRole.FINANCE_ADMIN]: [

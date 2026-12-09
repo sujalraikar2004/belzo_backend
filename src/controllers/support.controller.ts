@@ -3,7 +3,7 @@
  */
 import { Request, Response, NextFunction } from 'express';
 import { db, SupportTicketRecord } from '../repositories/dataStore.js';
-import { SupportTicketStatus, TicketPriority } from '../types/index.js';
+import { SupportTicketStatus, TicketPriority, UserRole } from '../types/index.js';
 
 export class SupportController {
   async createTicket(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -60,7 +60,7 @@ export class SupportController {
   async getTicketById(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const ticket = db.supportTickets.get(req.params.id);
-      if (!ticket) {
+      if (!ticket || (ticket.createdBy !== req.user!.id && req.user!.role !== UserRole.ADMIN)) {
         res.status(404).json({ success: false, message: 'Ticket not found' });
         return;
       }
@@ -73,11 +73,15 @@ export class SupportController {
   async addMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const ticket = db.supportTickets.get(req.params.id);
-      if (!ticket) {
+      if (!ticket || (ticket.createdBy !== req.user!.id && req.user!.role !== UserRole.ADMIN)) {
         res.status(404).json({ success: false, message: 'Ticket not found' });
         return;
       }
 
+      if (typeof req.body.text !== 'string' || !req.body.text.trim() || req.body.text.length > 5000) {
+        res.status(400).json({ success: false, message: 'Message must contain 1–5000 characters' });
+        return;
+      }
       const now = new Date().toISOString();
       const message = {
         id: db.generateId(),

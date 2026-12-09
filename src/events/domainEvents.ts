@@ -36,17 +36,19 @@ export class DomainEventEmitter extends EventEmitter {
     // 1. Order Created
     this.on(DomainEventType.ORDER_CREATED, (order) => {
       console.log(`[DomainEvent] Order Created: ${order.orderNumber}`);
-      socketEmitter.toRestaurant(order.restaurantId, 'restaurant:orderReceived', order);
+      const { deliveryOtp, deliveryAttempts, ...safeOrder } = order;
+      socketEmitter.toRestaurant(order.restaurantId, 'restaurant:orderReceived', safeOrder);
       socketEmitter.toUser(order.customerId, 'customer:orderUpdated', {
         orderId: order.id,
         status: order.status,
       });
-      socketEmitter.toAdmin('admin:orderCreated', order);
+      socketEmitter.toAdmin('admin:orderCreated', safeOrder);
     });
 
     // 2. Order Status Changed
     this.on('ORDER_STATUS_CHANGED', ({ order, previousStatus, actorRole, actorId }) => {
       console.log(`[DomainEvent] Order ${order.orderNumber} transitioned: ${previousStatus} -> ${order.status}`);
+      const { deliveryOtp, deliveryAttempts, ...safeOrder } = order;
       socketEmitter.toOrder(order.id, 'order:statusChanged', {
         orderId: order.id,
         status: order.status,
@@ -55,21 +57,21 @@ export class DomainEventEmitter extends EventEmitter {
       socketEmitter.toUser(order.customerId, 'customer:orderUpdated', {
         orderId: order.id,
         status: order.status,
-        order,
+        order: safeOrder,
       });
       socketEmitter.toRestaurant(order.restaurantId, 'restaurant:orderUpdated', {
         orderId: order.id,
         status: order.status,
-        order,
+        order: safeOrder,
       });
       if (order.deliveryPartnerId) {
         socketEmitter.toDeliveryPartner(order.deliveryPartnerId, 'delivery:updated', {
           orderId: order.id,
           status: order.status,
-          order,
+          order: safeOrder,
         });
       }
-      socketEmitter.toAdmin('admin:orderUpdated', order);
+      socketEmitter.toAdmin('admin:orderUpdated', safeOrder);
     });
 
     // 3. Delivery Offered
@@ -78,7 +80,7 @@ export class DomainEventEmitter extends EventEmitter {
     });
 
     // 4. Delivery Location
-    this.on(DomainEventType.DELIVERY_LOCATION_UPDATED, ({ deliveryPartnerId, orderId, location, heading, speed }) => {
+    this.on(DomainEventType.DELIVERY_LOCATION_UPDATED, ({ deliveryPartnerId, orderId, location, heading, speed, updatedAt }) => {
       if (orderId) {
         socketEmitter.toOrder(orderId, 'delivery:location', {
           deliveryPartnerId,
@@ -86,6 +88,7 @@ export class DomainEventEmitter extends EventEmitter {
           location,
           heading,
           speed,
+          updatedAt: updatedAt || new Date().toISOString(),
         });
       }
       socketEmitter.toAdmin('admin:deliveryLocation', {

@@ -9,7 +9,7 @@ import { disconnectRedis, initRedis } from './src/config/redis.js';
 import { initSocketServer } from './src/config/socket.js';
 import { startBackgroundJobs, stopBackgroundJobs } from './src/jobs/cronScheduler.js';
 import { createApp } from './src/app.js';
-import { seedDatabase } from './scripts/seed.js';
+import { initializeRepository, flushRepository } from './src/repositories/persistence.js';
 
 async function bootstrap() {
   const app = createApp();
@@ -22,11 +22,7 @@ async function bootstrap() {
   await connectDatabase();
   await initRedis();
 
-  // Populate realistic seed data for development / testing
-  await seedDatabase();
-
-  // Start background jobs scheduler
-  startBackgroundJobs(15000);
+  await initializeRepository();
 
   // Mount Vite middleware in development so UI and API run on port 3000
   if (process.env.NODE_ENV !== 'production') {
@@ -54,7 +50,17 @@ async function bootstrap() {
   }
 
   const PORT = config.port;
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(`[Server] Port ${PORT} is already in use. Stop the existing Belzo backend or start this process with another PORT.`);
+    } else {
+      console.error('[Server] HTTP listener failed:', error.message);
+    }
+    process.exitCode = 1;
+    process.exit(1);
+  });
   server.listen(PORT, '0.0.0.0', () => {
+    startBackgroundJobs(15000);
     console.log(`=======================================================`);
     console.log(` 🚀 BiteGo Production Central Backend is RUNNING!      `);
     console.log(` 📡 Base URL: http://0.0.0.0:${PORT}                    `);
@@ -69,6 +75,7 @@ async function bootstrap() {
     console.log(`\n[Server] Received ${signal}. Commencing graceful shutdown...`);
     stopBackgroundJobs();
     server.close(async () => {
+      await flushRepository();
       await disconnectDatabase();
       await disconnectRedis();
       console.log('[Server] Graceful shutdown complete.');

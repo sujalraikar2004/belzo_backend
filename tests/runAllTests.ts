@@ -7,6 +7,7 @@ import { runDeliveryAndOtpTests } from './deliveryAssignmentAndOtp.test.js';
 import { runPaymentAndWebhookTests } from './paymentAndWebhooks.test.js';
 import { runRbacTests } from './rbacAndPermissions.test.js';
 import { runChatAndNavigationTests } from './chatAndNavigation.test.js';
+import { runDeliveryRegionTests } from './deliveryRegion.test.js';
 
 async function runAll() {
   console.log('====================================================');
@@ -45,6 +46,10 @@ async function runAll() {
   const r6 = await runChatAndNavigationTests();
   totalPassed += r6.passed;
   totalFailed += r6.failed;
+
+  const r7 = runDeliveryRegionTests();
+  totalPassed += r7.passed;
+  totalFailed += r7.failed;
 
   console.log('\n====================================================');
   console.log(`Test Execution Summary: ${totalPassed} PASSED, ${totalFailed} FAILED`);

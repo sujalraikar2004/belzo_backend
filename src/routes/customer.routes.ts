@@ -7,7 +7,8 @@ import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth.middl
 import { requireRole } from '../middleware/role.middleware.js';
 import { validateRequest } from '../middleware/validation.middleware.js';
 import { UserRole } from '../types/index.js';
-import { createOrderSchema, createReviewSchema } from '../validators/index.js';
+import { createOrderSchema, createReviewSchema, pricingSchema } from '../validators/index.js';
+import { deliveryRegionService } from '../services/deliveryRegion.service.js';
 
 const router = Router();
 
@@ -23,12 +24,24 @@ router.get('/restaurants/:id', optionalAuthMiddleware, (req, res, next) =>
 router.get('/restaurants/:id/menu', optionalAuthMiddleware, (req, res, next) =>
   customerController.getRestaurantMenu(req, res, next)
 );
+router.post('/delivery-region/check', (req, res, next) => {
+  try {
+    const coordinates = req.body?.coordinates;
+    if (!Array.isArray(coordinates) || coordinates.length !== 2 || !coordinates.every((value: unknown) => typeof value === 'number' && Number.isFinite(value)) || coordinates[0] < -180 || coordinates[0] > 180 || coordinates[1] < -90 || coordinates[1] > 90) {
+      res.status(400).json({ success: false, message: 'Valid [longitude, latitude] coordinates are required' });
+      return;
+    }
+    res.json({ success: true, data: deliveryRegionService.check(coordinates as [number, number]) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Protected Customer Actions
 router.use(authMiddleware);
 router.use(requireRole(UserRole.CUSTOMER, UserRole.ADMIN));
 
-router.post('/calculate-pricing', (req, res, next) =>
+router.post('/calculate-pricing', validateRequest({ body: pricingSchema }), (req, res, next) =>
   customerController.calculatePricing(req, res, next)
 );
 

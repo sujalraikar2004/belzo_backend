@@ -32,6 +32,8 @@ export interface DeliveryNavigationPayload {
     distanceKm: number;
     durationMinutes: number;
     source: 'OSRM' | 'HAVERSINE';
+    coordinates: [number, number][];
+    steps: { instruction: string; maneuverType: string; modifier?: string; streetName?: string; distanceMeters: number; durationSeconds: number; location: [number, number] }[];
   };
   deepLinks: {
     toRestaurant: NavigationLinks;
@@ -84,9 +86,8 @@ export class NavigationService {
     currentStatus: string
   ): Promise<DeliveryNavigationPayload> {
     const isHeadingToRestaurant = [
-      'DELIVERY_PARTNER_ASSIGNED',
-      'PARTNER_ACCEPTED',
-      'READY_FOR_PICKUP',
+      'DELIVERY_PARTNER_ASSIGNED', 'PARTNER_ACCEPTED', 'PARTNER_REACHED_RESTAURANT',
+      'RESTAURANT_ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP',
     ].includes(currentStatus);
 
     const activeTarget = isHeadingToRestaurant ? 'RESTAURANT' : 'CUSTOMER';
@@ -95,7 +96,7 @@ export class NavigationService {
       : order.deliveryAddress.location.coordinates;
 
     // OSM / OSRM free routing data
-    const osmRouting = await routingService.calculateRoute(driverCoords, targetCoords);
+    const osmRouting = await routingService.calculateDetailedRoute(driverCoords, targetCoords);
 
     // Deep links to both pickup and dropoff
     const toRestaurantLinks = this.generateNavigationDeepLinks(

@@ -75,56 +75,71 @@ export class DeliveryDispatchService {
       return null;
     }
 
-    // Select highest ranked candidate
-    const selected = candidates[0];
-    const partner = selected.partner;
+    // Broadcast the order to every eligible partner. An order is not owned by
+    // any partner until one of these offers is explicitly accepted.
+    const availableCandidates = candidates.filter(({ partner }) => {
+      return !Array.from(db.deliveryAssignments.values()).some((assignment) =>
+        assignment.orderId === order.id && assignment.deliveryPartnerId === partner.id &&
+        [AssignmentStatus.OFFERED, AssignmentStatus.ACCEPTED, AssignmentStatus.DECLINED].includes(assignment.status)
+      );
+    });
+    if (availableCandidates.length === 0) return null;
 
-    const assignmentId = db.generateId();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 60 * 1000).toISOString(); // 60s offer window
-
-    // Base delivery earning for partner: ₹35 base + ₹12/km
     const earningsEstimate = Math.round(35 + order.distanceKm * 12);
+    const assignments: DeliveryAssignmentRecord[] = [];
 
-    const assignment: DeliveryAssignmentRecord = {
-      _id: assignmentId,
-      id: assignmentId,
-      orderId: order.id,
-      deliveryPartnerId: partner.id,
-      status: AssignmentStatus.OFFERED,
-      offeredAt: now.toISOString(),
-      expiresAt,
-      earningsEstimate,
-      distanceKm: order.distanceKm,
-    };
-
-    db.deliveryAssignments.set(assignmentId, assignment);
-
-    // Transition order to DELIVERY_PARTNER_ASSIGNED
-    await orderService.transitionOrder({
-      orderId: order.id,
-      toStatus: OrderStatus.DELIVERY_PARTNER_ASSIGNED,
-      actorId: 'system_dispatch',
-      actorRole: UserRole.ADMIN,
-      reason: `Offered delivery to partner ${partner.name}`,
-    });
-
-    domainEvents.emit(DomainEventType.DELIVERY_OFFERED, {
-      deliveryPartnerId: partner.id,
-      offer: {
-        assignmentId,
+    for (const { partner } of availableCandidates) {
+      const assignmentId = db.generateId();
+      const assignment: DeliveryAssignmentRecord = {
+        _id: assignmentId,
+        id: assignmentId,
         orderId: order.id,
-        orderNumber: order.orderNumber,
-        restaurantName: order.restaurantName,
-        pickupAddress: order.restaurantName,
-        customerAddress: `${order.deliveryAddress.street}, ${order.deliveryAddress.city}`,
-        distanceKm: order.distanceKm,
-        earningsEstimate,
+        deliveryPartnerId: partner.id,
+        status: AssignmentStatus.OFFERED,
+        offeredAt: now.toISOString(),
         expiresAt,
-      },
-    });
+        earningsEstimate,
+        distanceKm: order.distanceKm,
+      };
+      db.deliveryAssignments.set(assignmentId, assignment);
+      assignments.push(assignment);
+    }
 
-    return assignment;
+    // The first offer transitions the order into the assigned state. An
+    // expired/declined offer is re-dispatched while the order is already in
+    // that state, so do not attempt the same transition a second time.
+    if (order.status !== OrderStatus.DELIVERY_PARTNER_ASSIGNED) {
+      await orderService.transitionOrder({
+        orderId: order.id,
+        toStatus: OrderStatus.DELIVERY_PARTNER_ASSIGNED,
+        actorId: 'system_dispatch',
+        actorRole: UserRole.ADMIN,
+        reason: `Broadcast delivery offer to ${assignments.length} eligible partners`,
+      });
+    }
+
+    for (const assignment of assignments) {
+      const partner = db.deliveryPartners.get(assignment.deliveryPartnerId);
+      domainEvents.emit(DomainEventType.DELIVERY_OFFERED, {
+        deliveryPartnerId: assignment.deliveryPartnerId,
+        offer: {
+          assignmentId: assignment.id,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          restaurantName: order.restaurantName,
+          pickupAddress: order.restaurantName,
+          customerAddress: `${order.deliveryAddress.street}, ${order.deliveryAddress.city}`,
+          distanceKm: order.distanceKm,
+          earningsEstimate,
+          expiresAt,
+          availableTo: partner?.name,
+        },
+      });
+    }
+
+    return assignments[0] || null;
   }
 
   /**
@@ -160,7 +175,15 @@ export class DeliveryDispatchService {
       throw new Error('Order not found');
     }
 
-    // Atomic update
+    if (order.status !== OrderStatus.DELIVERY_PARTNER_ASSIGNED || order.deliveryPartnerId) {
+      throw new Error('This delivery has already been accepted by another partner');
+    }
+    if (partner.currentOrderId || partner.onlineStatus !== DeliveryPartnerStatus.ONLINE) {
+      throw new Error('You already have an active delivery or are not online');
+    }
+
+    // Claim the order before awaiting any transition so a second partner
+    // cannot accept another broadcast offer in the same event loop turn.
     assignment.status = AssignmentStatus.ACCEPTED;
     assignment.acceptedAt = new Date().toISOString();
     db.deliveryAssignments.set(assignment.id, assignment);
@@ -174,6 +197,14 @@ export class DeliveryDispatchService {
     order.deliveryPartnerName = partner.name;
     order.deliveryPartnerPhone = partner.phone;
     db.orders.set(order.id, order);
+
+    // Invalidate every competing offer as soon as the order is claimed.
+    for (const competing of db.deliveryAssignments.values()) {
+      if (competing.orderId === order.id && competing.id !== assignment.id && competing.status === AssignmentStatus.OFFERED) {
+        competing.status = AssignmentStatus.EXPIRED;
+        db.deliveryAssignments.set(competing.id, competing);
+      }
+    }
 
     // Transition state
     await orderService.transitionOrder({
@@ -198,7 +229,8 @@ export class DeliveryDispatchService {
     assignment.declinedAt = new Date().toISOString();
     db.deliveryAssignments.set(assignment.id, assignment);
 
-    // Re-dispatch order to next eligible partner
+    // Re-dispatch to remaining eligible partners. A partner who declined this
+    // order is excluded, while expired offers may be offered again later.
     await this.dispatchOrder(assignment.orderId);
   }
 

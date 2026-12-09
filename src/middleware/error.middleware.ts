@@ -2,6 +2,7 @@
  * Centralized Global Error Handler Middleware
  */
 import { NextFunction, Request, Response } from 'express';
+import { ZodError } from 'zod';
 
 export function errorHandler(
   err: any,
@@ -10,8 +11,8 @@ export function errorHandler(
   next: NextFunction
 ): void {
   const requestId = req.requestId || 'unknown';
-  const status = err.status || err.statusCode || 500;
-  const message = err.message || 'Internal Server Error';
+  const status = err instanceof ZodError ? 400 : err.status || err.statusCode || 500;
+  const message = err instanceof ZodError ? err.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ') : err.message || 'Internal Server Error';
   const code = err.code || (status === 500 ? 'INTERNAL_SERVER_ERROR' : 'BAD_REQUEST');
 
   console.error(`[Error] [${requestId}] ${req.method} ${req.originalUrl} - ${status} ${message}`);

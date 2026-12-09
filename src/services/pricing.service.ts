@@ -31,7 +31,7 @@ export class PricingService {
       throw new Error(`Restaurant ${input.restaurantId} not found`);
     }
 
-    if (!restaurant.isAvailable || restaurant.status !== 'ACTIVE') {
+    if (!restaurant.isAvailable || restaurant.status !== 'ACTIVE' || restaurant.verificationStatus !== 'VERIFIED') {
       throw new Error('Restaurant is currently not accepting orders');
     }
 
@@ -41,6 +41,7 @@ export class PricingService {
 
     // Recalculate price strictly from backend database records
     for (const itemInput of input.items) {
+      if (!Number.isInteger(itemInput.quantity) || itemInput.quantity < 1 || itemInput.quantity > 100) throw Object.assign(new Error('Item quantity must be between 1 and 100'), { status: 400 });
       const menuItem = db.menuItems.get(itemInput.menuItemId);
       if (!menuItem) {
         throw new Error(`Menu item ${itemInput.menuItemId} does not exist`);

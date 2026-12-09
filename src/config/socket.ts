@@ -6,6 +6,7 @@ import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { config } from './env.js';
 import { AuthenticatedUser, UserRole } from '../types/index.js';
+import { db } from '../repositories/dataStore.js';
 
 let io: Server | null = null;
 
@@ -85,6 +86,12 @@ export function initSocketServer(server: HttpServer): Server {
     // Room subscription handler
     socket.on('subscribe:order', (orderId: string) => {
       if (!orderId) return;
+      const order = db.orders.get(orderId);
+      if (!order || !user) return;
+      const isCustomer = order.customerId === user.userId && user.role === UserRole.CUSTOMER;
+      const isPartner = order.deliveryPartnerId && (order.deliveryPartnerId === user.deliveryPartnerId || Array.from(db.deliveryPartners.values()).some((partner) => partner.id === order.deliveryPartnerId && partner.userId === user.userId));
+      const isRestaurant = order.restaurantId === user.restaurantId && [UserRole.RESTAURANT_OWNER, UserRole.RESTAURANT_STAFF].includes(user.role);
+      if (!isCustomer && !isPartner && user.role !== UserRole.ADMIN && !isRestaurant) return;
       socket.join(`order:${orderId}`);
       console.log(`[Socket.IO] ${socket.id} subscribed to order:${orderId}`);
     });
@@ -115,10 +122,7 @@ export function initSocketServer(server: HttpServer): Server {
     });
 
     socket.on('subscribe:delivery', (deliveryPartnerId: string) => {
-      if (
-        user?.role === UserRole.ADMIN ||
-        (user?.deliveryPartnerId === deliveryPartnerId)
-      ) {
+      if (user?.role === UserRole.ADMIN || user?.deliveryPartnerId === deliveryPartnerId || Array.from(db.deliveryPartners.values()).some((partner) => partner.id === deliveryPartnerId && partner.userId === user?.userId)) {
         socket.join(`delivery:${deliveryPartnerId}`);
       }
     });

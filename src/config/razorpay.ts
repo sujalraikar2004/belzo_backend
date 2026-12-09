@@ -2,6 +2,7 @@
  * Razorpay Integration Client and Signature Verifier
  */
 import crypto from 'crypto';
+import axios from 'axios';
 import { config } from './env.js';
 
 export interface RazorpayOrderOptions {
@@ -39,62 +40,54 @@ export class RazorpayClient {
   }
 
   async createOrder(options: RazorpayOrderOptions): Promise<RazorpayOrderResponse> {
-    // Generate deterministic or random mock Razorpay order id in test/dev
-    const orderId = 'order_' + crypto.randomBytes(8).toString('hex');
-    
-    // In production with real keys: could make HTTPS call to https://api.razorpay.com/v1/orders
-    return {
-      id: orderId,
-      entity: 'order',
-      amount: options.amount,
-      amount_paid: 0,
-      amount_due: options.amount,
-      currency: options.currency || 'INR',
-      receipt: options.receipt,
-      status: 'created',
-      created_at: Math.floor(Date.now() / 1000),
-    };
+    if (!this.keyId || !this.keySecret) throw new Error('Razorpay credentials are not configured');
+    try {
+      const response = await axios.post<RazorpayOrderResponse>('https://api.razorpay.com/v1/orders', {
+        amount: options.amount,
+        currency: options.currency || 'INR',
+        receipt: options.receipt,
+        notes: options.notes,
+      }, { auth: { username: this.keyId, password: this.keySecret }, timeout: 10000 });
+      return response.data;
+    } catch (error: any) {
+      const message = error?.response?.data?.error?.description || error?.message || 'Razorpay order creation failed';
+      throw new Error(message);
+    }
   }
 
   verifyPaymentSignature(orderId: string, paymentId: string, signature: string): boolean {
     if (!orderId || !paymentId || !signature) return false;
     
-    // Test mode bypass for test automation
-    if (signature.startsWith('test_sig_') || signature === 'valid_signature') {
-      return true;
-    }
+    if (!this.keySecret || !/^[a-f0-9]{64}$/i.test(signature)) return false;
 
     const generatedSignature = crypto
       .createHmac('sha256', this.keySecret)
       .update(`${orderId}|${paymentId}`)
       .digest('hex');
 
-    return generatedSignature === signature;
+    return crypto.timingSafeEqual(Buffer.from(generatedSignature, 'hex'), Buffer.from(signature, 'hex'));
   }
 
   verifyWebhookSignature(payload: string, signature: string): boolean {
-    if (!payload || !signature) return false;
-    if (signature === 'test_webhook_sig') return true;
+    if (!this.webhookSecret || !payload || !signature) return false;
+    if (!/^[a-f0-9]{64}$/i.test(signature)) return false;
 
     const generatedSignature = crypto
       .createHmac('sha256', this.webhookSecret)
       .update(payload)
       .digest('hex');
 
-    return generatedSignature === signature;
+    return crypto.timingSafeEqual(Buffer.from(generatedSignature, 'hex'), Buffer.from(signature, 'hex'));
   }
 
   async issueRefund(paymentId: string, amountPaise: number, notes?: Record<string, string>) {
-    return {
-      id: 'rfnd_' + crypto.randomBytes(8).toString('hex'),
-      entity: 'refund',
-      amount: amountPaise,
-      currency: 'INR',
-      payment_id: paymentId,
-      notes: notes || {},
-      status: 'processed',
-      created_at: Math.floor(Date.now() / 1000),
-    };
+    const { data } = await axios.post(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, notes }, { auth: { username: this.keyId, password: this.keySecret }, timeout: 10000 });
+    return data;
+  }
+
+  async fetchPayment(paymentId: string) {
+    const { data } = await axios.get(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, { auth: { username: this.keyId, password: this.keySecret }, timeout: 10000 });
+    return data;
   }
 }
 

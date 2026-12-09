@@ -35,7 +35,8 @@ class InMemoryCache {
   async incr(key: string): Promise<number> {
     const current = await this.get(key);
     const nextVal = current ? parseInt(current, 10) + 1 : 1;
-    this.store.set(key, { value: nextVal.toString() });
+    const expiresAt = this.store.get(key)?.expiresAt;
+    this.store.set(key, { value: nextVal.toString(), expiresAt });
     return nextVal;
   }
 

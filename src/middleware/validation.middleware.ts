@@ -24,6 +24,7 @@ export function validateRequest(schemas: {
     } catch (error: any) {
       if (error instanceof ZodError || error?.name === 'ZodError') {
         const issues = error.issues || error.errors || [];
+        console.warn(`[Validation] [${req.requestId || 'unknown'}] ${req.method} ${req.originalUrl}`, issues);
         res.status(400).json({
           success: false,
           message: 'Validation failed',

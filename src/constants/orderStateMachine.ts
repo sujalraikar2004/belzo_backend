@@ -63,6 +63,7 @@ export const ORDER_STATE_TRANSITIONS: Record<OrderStatus, Partial<Record<OrderSt
   },
   [OrderStatus.OUT_FOR_DELIVERY]: {
     [OrderStatus.DELIVERED]: { allowedRoles: [UserRole.DELIVERY_PARTNER, UserRole.ADMIN] },
+    [OrderStatus.DELIVERY_CANCELLED]: { allowedRoles: [UserRole.DELIVERY_PARTNER, UserRole.ADMIN], requiresReason: true },
     [OrderStatus.ORDER_FAILED]: { allowedRoles: [UserRole.ADMIN], requiresReason: true },
   },
   [OrderStatus.DELIVERED]: {
